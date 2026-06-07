@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Group Balances</title>
+</head>
+<body>
+    <h2>Balances for {{ group.name }}</h2>
+
+    <table border="1">
+        <tr>
+            <th>User</th>
+            <th>Paid</th>
+            <th>Owes</th>
+            <th>Net Balance</th>
+        </tr>
+
+        {% for item in balances %}
+        <tr>
+            <td>{{ item.user.username }}</td>
+            <td>{{ item.paid }}</td>
+            <td>{{ item.owes }}</td>
+            <td>
+                {% if item.balance > 0 %}
+                    Should receive {{ item.balance }}
+                {% elif item.balance < 0 %}
+                    Owes {{ item.balance|floatformat:2 }}
+                {% else %}
+                    Settled
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</body>
+</html>

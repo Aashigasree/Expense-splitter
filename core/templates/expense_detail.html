@@ -1,0 +1,28 @@
+<h2>{{ expense.description }}</h2>
+
+<p>Amount: ₹{{ expense.amount }}</p>
+<p>Paid by: {{ expense.paid_by.username }}</p>
+
+<a href="/expense/{{ expense.id }}/edit/">Edit Expense</a>
+
+<br><br>
+
+<a href="/expense/{{ expense.id }}/delete/" onclick="return confirm('Delete this expense?')">
+Delete Expense
+</a>
+
+<h3>Split Details</h3>
+
+<table>
+<tr>
+<th>User</th>
+<th>Amount Owed</th>
+</tr>
+
+{% for split in splits %}
+<tr>
+<td>{{ split.user.username }}</td>
+<td>{{ split.amount_owed }}</td>
+</tr>
+{% endfor %}
+</table>

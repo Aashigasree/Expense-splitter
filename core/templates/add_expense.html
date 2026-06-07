@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Add Expense</title>
+</head>
+
+<body>
+    <h2>Add Expense</h2>
+
+    <form method="POST">
+        {% csrf_token %}
+
+        <label>Group:</label>
+        <select name="group">
+            {% for group in groups %}
+            <option value="{{ group.id }}">{{ group.name }}</option>
+            {% endfor %}
+        </select>
+        <br><br>
+
+        <label>Paid By:</label>
+        <select name="paid_by">
+            {% for user in users %}
+            <option value="{{ user.id }}">{{ user.username }}</option>
+            {% endfor %}
+        </select>
+        <br><br>
+
+        <label>Split Type:</label>
+        <select name="split_type">
+            <option value="equal">Equal</option>
+            <option value="custom">Custom</option>
+        </select>
+
+        <h3>Select Participants</h3>
+        {% for user in users %}
+        <input type="checkbox" name="participants" value="{{ user.id }}">
+        {{ user.username }} <br>
+        {% endfor %}
+        <br><br>
+
+        <h3>Custom Amounts</h3>
+
+        {% for user in users %}
+        <div>
+            {{ user.username }} :
+            <input type="number" step="0.01" name="share_{{ user.id }}" placeholder="0">
+        </div>
+        {% endfor %}
+
+        <label>Amount:</label>
+        <input type="number" step="0.01" name="amount">
+        <br><br>
+
+        <label>Description:</label>
+        <input type="text" name="description">
+        <br><br>
+
+        <button type="submit">Add Expense</button>
+    </form>
+</body>
+
+</html>

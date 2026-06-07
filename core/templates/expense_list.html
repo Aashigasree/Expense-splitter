@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>All Expenses</title>
+</head>
+
+<body>
+    <h2>All Expenses</h2>
+
+    <table border="1">
+        <tr>
+            <th>Group</th>
+            <th>Paid By</th>
+            <th>Amount</th>
+            <th>Description</th>
+        </tr>
+
+        {% for expense in expenses %}
+        <tr>
+            <td>{{ expense.group.name }}</td>
+            <td>{{ expense.paid_by.username }}</td>
+            <td>{{ expense.amount }}</td>
+            <td>
+                <a href="/expense/{{ expense.id }}/">
+                    {{ expense.description }}
+                </a>
+            </td>
+        </tr>
+        {% endfor %}
+
+    </table>
+
+</body>
+
+</html>

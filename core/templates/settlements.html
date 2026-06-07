@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Settlement Summary</title>
+</head>
+<body>
+    <h2>Settlement for {{ group.name }}</h2>
+
+    {% if settlements %}
+        <ul>
+        {% for s in settlements %}
+            <li>
+                {{ s.from }} → Pay {{ s.to }} ₹{{ s.amount }}
+            </li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        <p>All settled!</p>
+    {% endif %}
+</body>
+</html>

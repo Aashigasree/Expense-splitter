@@ -1,0 +1,25 @@
+<h2>Create Group</h2>
+
+<form method="POST">
+{% csrf_token %}
+
+<label>Group Name</label>
+<input type="text" name="name">
+
+<h3>Add Members</h3>
+
+{% for user in users %}
+
+<label>
+<input type="checkbox" name="members" value="{{ user.id }}">
+{{ user.username }}
+</label>
+<br>
+
+{% endfor %} 
+
+<br>
+
+<button type="submit">Create Group</button>
+
+</form>

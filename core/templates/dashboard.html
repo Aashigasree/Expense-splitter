@@ -1,0 +1,15 @@
+<h2>Your Groups</h2>
+
+<a href="/group/create/">Create Group</a>
+
+<ul>
+{% for group in groups %}
+
+<li>
+<a href="/group/{{ group.id }}/">
+{{ group.name }}
+</a>
+</li>
+
+{% endfor %}
+</ul>

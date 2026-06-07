@@ -1,64 +1,101 @@
-<!DOCTYPE html>
-<html>
+{% extends 'base.html' %}
+{% block title %}Add Expense – {{ group.name }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+    <nav aria-label="breadcrumb" class="mb-3">
+      <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Dashboard</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'group_detail' group.id %}">{{ group.name }}</a></li>
+        <li class="breadcrumb-item active">Add Expense</li>
+      </ol>
+    </nav>
+    <div class="card">
+      <div class="card-header bg-primary text-white">
+        <i class="bi bi-plus-circle me-2"></i>Add Expense to {{ group.name }}
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" id="expenseForm">
+          {% csrf_token %}
 
-<head>
-    <title>Add Expense</title>
-</head>
+          <div class="row g-3 mb-3">
+            <div class="col-sm-7">
+              <label class="form-label fw-semibold">Description</label>
+              <input type="text" name="description" class="form-control" placeholder="e.g. Dinner at restaurant" required>
+            </div>
+            <div class="col-sm-5">
+              <label class="form-label fw-semibold">Total Amount (₹)</label>
+              <input type="number" name="amount" step="0.01" min="0.01" class="form-control" placeholder="0.00" required>
+            </div>
+          </div>
 
-<body>
-    <h2>Add Expense</h2>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Paid By</label>
+            <select name="paid_by" class="form-select">
+              {% for user in users %}
+              <option value="{{ user.id }}" {% if user == request.user %}selected{% endif %}>
+                {{ user.username }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
 
-    <form method="POST">
-        {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Split Type</label>
+            <select name="split_type" id="splitType" class="form-select">
+              <option value="equal">Equal Split</option>
+              <option value="custom">Custom Split</option>
+            </select>
+          </div>
 
-        <label>Group:</label>
-        <select name="group">
-            {% for group in groups %}
-            <option value="{{ group.id }}">{{ group.name }}</option>
-            {% endfor %}
-        </select>
-        <br><br>
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Participants</label>
+            <div class="list-group" id="participantsList">
+              {% for user in users %}
+              <label class="list-group-item list-group-item-action participant-item">
+                <input class="form-check-input me-2 participant-cb" type="checkbox"
+                       name="participants" value="{{ user.id }}" checked
+                       data-uid="{{ user.id }}">
+                <i class="bi bi-person-circle me-2 text-secondary"></i>{{ user.username }}
+                <span class="float-end custom-amount-wrap" style="display:none;">
+                  <span class="input-group input-group-sm" style="width:130px; display:inline-flex;">
+                    <span class="input-group-text">₹</span>
+                    <input type="number" name="share_{{ user.id }}" step="0.01" min="0"
+                           class="form-control custom-share" placeholder="0.00">
+                  </span>
+                </span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
 
-        <label>Paid By:</label>
-        <select name="paid_by">
-            {% for user in users %}
-            <option value="{{ user.id }}">{{ user.username }}</option>
-            {% endfor %}
-        </select>
-        <br><br>
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary flex-fill">
+              <i class="bi bi-check-circle me-1"></i>Add Expense
+            </button>
+            <a href="{% url 'group_detail' group.id %}" class="btn btn-outline-secondary flex-fill">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
 
-        <label>Split Type:</label>
-        <select name="split_type">
-            <option value="equal">Equal</option>
-            <option value="custom">Custom</option>
-        </select>
-
-        <h3>Select Participants</h3>
-        {% for user in users %}
-        <input type="checkbox" name="participants" value="{{ user.id }}">
-        {{ user.username }} <br>
-        {% endfor %}
-        <br><br>
-
-        <h3>Custom Amounts</h3>
-
-        {% for user in users %}
-        <div>
-            {{ user.username }} :
-            <input type="number" step="0.01" name="share_{{ user.id }}" placeholder="0">
-        </div>
-        {% endfor %}
-
-        <label>Amount:</label>
-        <input type="number" step="0.01" name="amount">
-        <br><br>
-
-        <label>Description:</label>
-        <input type="text" name="description">
-        <br><br>
-
-        <button type="submit">Add Expense</button>
-    </form>
-</body>
-
-</html>
+{% block extra_js %}
+<script>
+const splitType = document.getElementById('splitType');
+function toggleCustom() {
+  const isCustom = splitType.value === 'custom';
+  document.querySelectorAll('.custom-amount-wrap').forEach(el => {
+    const cb = el.closest('.participant-item').querySelector('.participant-cb');
+    el.style.display = (isCustom && cb.checked) ? 'inline-block' : 'none';
+  });
+}
+splitType.addEventListener('change', toggleCustom);
+document.querySelectorAll('.participant-cb').forEach(cb => {
+  cb.addEventListener('change', toggleCustom);
+});
+toggleCustom();
+</script>
+{% endblock %}

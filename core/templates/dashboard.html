@@ -1,15 +1,50 @@
-<h2>Your Groups</h2>
+{% extends 'base.html' %}
+{% block title %}Dashboard – Expense Splitter{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="fw-bold mb-0"><i class="bi bi-grid me-2 text-primary"></i>Your Groups</h4>
+  <a href="{% url 'create_group' %}" class="btn btn-primary">
+    <i class="bi bi-plus-circle me-1"></i>New Group
+  </a>
+</div>
 
-<a href="/group/create/">Create Group</a>
-
-<ul>
-{% for group in groups %}
-
-<li>
-<a href="/group/{{ group.id }}/">
-{{ group.name }}
-</a>
-</li>
-
-{% endfor %}
-</ul>
+{% if groups %}
+  <div class="row g-3">
+    {% for group in groups %}
+    <div class="col-md-4 col-sm-6">
+      <div class="card h-100">
+        <div class="card-body d-flex flex-column">
+          <h5 class="card-title fw-bold">
+            <i class="bi bi-people-fill text-primary me-2"></i>{{ group.name }}
+          </h5>
+          <p class="text-muted small mb-1">
+            <i class="bi bi-person me-1"></i>Created by {{ group.created_by.username }}
+          </p>
+          <p class="text-muted small">
+            <i class="bi bi-calendar3 me-1"></i>{{ group.created_at|date:"M d, Y" }}
+          </p>
+          <div class="mt-auto pt-2 d-flex gap-2">
+            <a href="{% url 'group_detail' group.id %}" class="btn btn-sm btn-outline-primary flex-fill">
+              <i class="bi bi-eye me-1"></i>View
+            </a>
+            <a href="{% url 'group_balances' group.id %}" class="btn btn-sm btn-outline-success flex-fill">
+              <i class="bi bi-bar-chart me-1"></i>Balances
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card">
+    <div class="card-body text-center py-5">
+      <i class="bi bi-people display-4 text-muted"></i>
+      <p class="mt-3 text-muted">You haven't joined any groups yet.</p>
+      <a href="{% url 'create_group' %}" class="btn btn-primary">
+        <i class="bi bi-plus-circle me-1"></i>Create your first group
+      </a>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

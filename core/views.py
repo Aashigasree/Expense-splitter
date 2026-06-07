@@ -1,366 +1,310 @@
-from django.shortcuts import render, redirect
-from .models import Group, GroupMember, Expense, ExpenseSplit
-from django.contrib.auth.models import User
-from decimal import Decimal
-from django.db.models import Sum
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.db.models import Sum
+from decimal import Decimal, InvalidOperation
+
+from .models import Group, GroupMember, Expense, ExpenseSplit
 
 
-# ---------------- DASHBOARD ----------------
+# ─── Helpers ────────────────────────────────────────────────────────────────
+
+def _get_group_for_member(group_id, user):
+    """Return group if user is a member, else redirect sentinel None."""
+    group = get_object_or_404(Group, id=group_id)
+    if not group.is_member(user):
+        return None
+    return group
+
+
+def _compute_balances(group):
+    """Return list of balance dicts for every group member."""
+    balances = []
+    for user in group.get_members():
+        paid = Expense.objects.filter(group=group, paid_by=user).aggregate(
+            total=Sum('amount'))['total'] or Decimal('0')
+        owes = ExpenseSplit.objects.filter(expense__group=group, user=user).aggregate(
+            total=Sum('amount_owed'))['total'] or Decimal('0')
+        balances.append({
+            'user': user,
+            'paid': paid,
+            'owes': owes,
+            'balance': paid - owes,
+        })
+    return balances
+
+
+def _parse_decimal(value, default='0'):
+    """Safely parse a decimal from a string."""
+    try:
+        return Decimal(str(value).strip() or default)
+    except (InvalidOperation, ValueError):
+        return Decimal(default)
+
+
+def _save_splits(expense, participants_qs, split_type, post_data):
+    """Delete old splits and create new ones based on split_type."""
+    expense.splits.all().delete()
+
+    if split_type == 'equal':
+        count = participants_qs.count()
+        if count == 0:
+            return
+        split_amount = expense.amount / count
+        for user in participants_qs:
+            ExpenseSplit.objects.create(expense=expense, user=user, amount_owed=split_amount)
+
+    elif split_type == 'custom':
+        for user in participants_qs:
+            share = _parse_decimal(post_data.get(f'share_{user.id}', '0'))
+            ExpenseSplit.objects.create(expense=expense, user=user, amount_owed=share)
+
+
+# ─── Dashboard ──────────────────────────────────────────────────────────────
 
 @login_required
 def dashboard(request):
-    groups = Group.objects.filter(members=request.user)
-
-    return render(request, "dashboard.html", {
-        "groups": groups
-    })
+    # Only show groups the logged-in user belongs to
+    groups = Group.objects.filter(memberships__user=request.user).distinct()
+    return render(request, 'dashboard.html', {'groups': groups})
 
 
-# ---------------- CREATE GROUP ----------------
+# ─── Create Group ────────────────────────────────────────────────────────────
 
 @login_required
 def create_group(request):
+    users = User.objects.exclude(id=request.user.id).order_by('username')
 
-    users = User.objects.exclude(id=request.user.id)
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        if not name:
+            messages.error(request, 'Group name is required.')
+            return render(request, 'create_group.html', {'users': users})
 
-    if request.method == "POST":
+        group = Group.objects.create(name=name, created_by=request.user)
+        # Creator is always a member
+        GroupMember.objects.create(group=group, user=request.user)
 
-        name = request.POST.get("name")
-        members = request.POST.getlist("members")
+        for user_id in request.POST.getlist('members'):
+            try:
+                user = User.objects.get(id=user_id)
+                GroupMember.objects.get_or_create(group=group, user=user)
+            except User.DoesNotExist:
+                pass
 
-        group = Group.objects.create(name=name)
+        messages.success(request, f'Group "{name}" created successfully.')
+        return redirect('dashboard')
 
-        group.members.add(request.user)
-
-        for user_id in members:
-            user = User.objects.get(id=user_id)
-            group.members.add(user)
-
-        return redirect("/")
-
-    return render(request, "create_group.html", {
-        "users": users
-    })
+    return render(request, 'create_group.html', {'users': users})
 
 
-# ---------------- GROUP DETAIL ----------------
+# ─── Group Detail ────────────────────────────────────────────────────────────
 
 @login_required
 def group_detail(request, group_id):
+    group = _get_group_for_member(group_id, request.user)
+    if group is None:
+        messages.error(request, 'You are not a member of that group.')
+        return redirect('dashboard')
 
-    group = Group.objects.get(id=group_id)
-
-    if request.user not in group.members.all():
-        return redirect("/")
-
-    expenses = Expense.objects.filter(group=group)
-
-    return render(request, "group_detail.html", {
-        "group": group,
-        "expenses": expenses
+    expenses = group.expenses.select_related('paid_by').all()
+    members = group.get_members()
+    return render(request, 'group_detail.html', {
+        'group': group,
+        'expenses': expenses,
+        'members': members,
     })
 
 
-# ---------------- ADD EXPENSE ----------------
+# ─── Add Expense ─────────────────────────────────────────────────────────────
 
 @login_required
 def add_expense(request, group_id):
+    group = _get_group_for_member(group_id, request.user)
+    if group is None:
+        messages.error(request, 'You are not a member of that group.')
+        return redirect('dashboard')
 
-    group = Group.objects.get(id=group_id)
+    members = group.get_members()
 
-    if request.user not in group.members.all():
-        return redirect("/")
+    if request.method == 'POST':
+        description = request.POST.get('description', '').strip()
+        amount_value = request.POST.get('amount', '').strip()
+        paid_by_id = request.POST.get('paid_by')
+        split_type = request.POST.get('split_type', 'equal')
+        participant_ids = request.POST.getlist('participants')
 
-    users = group.members.all()
+        # Validation
+        if not description:
+            messages.error(request, 'Description is required.')
+            return render(request, 'add_expense.html', {'group': group, 'users': members})
 
-    if request.method == "POST":
+        amount = _parse_decimal(amount_value)
+        if amount <= 0:
+            messages.error(request, 'Amount must be greater than zero.')
+            return render(request, 'add_expense.html', {'group': group, 'users': members})
 
-        paid_by_id = request.POST.get("paid_by")
+        if not participant_ids:
+            messages.error(request, 'Select at least one participant.')
+            return render(request, 'add_expense.html', {'group': group, 'users': members})
 
-        amount_value = request.POST.get("amount")
-
-        if not amount_value:
-            return redirect(f"/group/{group_id}/")
-
-        amount = Decimal(amount_value)
-
-        description = request.POST.get("description")
-        split_type = request.POST.get("split_type")
-
-        paid_by = User.objects.get(id=paid_by_id)
+        try:
+            paid_by = User.objects.get(id=paid_by_id)
+        except (User.DoesNotExist, TypeError, ValueError):
+            messages.error(request, 'Invalid payer selected.')
+            return render(request, 'add_expense.html', {'group': group, 'users': members})
 
         expense = Expense.objects.create(
             group=group,
             paid_by=paid_by,
             amount=amount,
-            description=description
+            description=description,
         )
 
-        participants = request.POST.getlist("participants")
-        users = User.objects.filter(id__in=participants)
+        participants = User.objects.filter(id__in=participant_ids)
+        _save_splits(expense, participants, split_type, request.POST)
 
-        if users.count() == 0:
-            return redirect(f"/group/{group_id}/")
+        messages.success(request, f'Expense "{description}" added.')
+        return redirect('group_detail', group_id=group.id)
 
-        # -------- EQUAL SPLIT --------
-
-        if split_type == "equal":
-
-            split_amount = amount / users.count()
-
-            for user in users:
-                ExpenseSplit.objects.create(
-                    expense=expense,
-                    user=user,
-                    amount_owed=split_amount
-                )
-
-        # -------- CUSTOM SPLIT --------
-
-        elif split_type == "custom":
-
-            for user in users:
-
-                share_value = request.POST.get(f"share_{user.id}", "0")
-
-                if share_value == "":
-                    share_value = "0"
-
-                share = Decimal(share_value)
-
-                ExpenseSplit.objects.create(
-                    expense=expense,
-                    user=user,
-                    amount_owed=share
-                )
-
-        return redirect(f"/group/{group_id}/")
-
-    return render(request, "add_expense.html", {
-        "group": group,
-        "users": users
-    })
+    return render(request, 'add_expense.html', {'group': group, 'users': members})
 
 
-# ---------------- EXPENSE LIST ----------------
-
-@login_required
-def expense_list(request):
-
-    expenses = Expense.objects.all()
-
-    return render(request, "expense_list.html", {
-        "expenses": expenses
-    })
-
-
-# ---------------- EXPENSE DETAIL ----------------
+# ─── Expense Detail ──────────────────────────────────────────────────────────
 
 @login_required
 def expense_detail(request, expense_id):
+    expense = get_object_or_404(Expense, id=expense_id)
+    group = _get_group_for_member(expense.group.id, request.user)
+    if group is None:
+        messages.error(request, 'Access denied.')
+        return redirect('dashboard')
 
-    expense = Expense.objects.get(id=expense_id)
-
-    splits = ExpenseSplit.objects.filter(expense=expense)
-
-    return render(request, "expense_detail.html", {
-        "expense": expense,
-        "splits": splits
-    })
+    splits = expense.splits.select_related('user').all()
+    return render(request, 'expense_detail.html', {'expense': expense, 'splits': splits})
 
 
-# ---------------- EDIT EXPENSE ----------------
+# ─── Edit Expense ────────────────────────────────────────────────────────────
 
 @login_required
 def edit_expense(request, expense_id):
+    expense = get_object_or_404(Expense, id=expense_id)
+    group = _get_group_for_member(expense.group.id, request.user)
+    if group is None:
+        messages.error(request, 'Access denied.')
+        return redirect('dashboard')
 
-    expense = Expense.objects.get(id=expense_id)
-    group = expense.group
+    members = group.get_members()
+    existing_splits = expense.splits.select_related('user').all()
+    # Build a dict of existing split amounts for pre-filling the form
+    split_map = {s.user_id: s.amount_owed for s in existing_splits}
 
-    if request.user not in group.members.all():
-        return redirect("/")
+    if request.method == 'POST':
+        description = request.POST.get('description', '').strip()
+        amount_value = request.POST.get('amount', '').strip()
+        paid_by_id = request.POST.get('paid_by')
+        split_type = request.POST.get('split_type', 'equal')
+        participant_ids = request.POST.getlist('participants')
 
-    splits = ExpenseSplit.objects.filter(expense=expense)
-    users = group.members.all()
+        amount = _parse_decimal(amount_value)
+        if amount <= 0:
+            messages.error(request, 'Amount must be greater than zero.')
+            return render(request, 'edit_expense.html', {
+                'expense': expense, 'splits': existing_splits, 'users': members, 'split_map': split_map,
+            })
 
-    if request.method == "POST":
+        if not participant_ids:
+            messages.error(request, 'Select at least one participant.')
+            return render(request, 'edit_expense.html', {
+                'expense': expense, 'splits': existing_splits, 'users': members, 'split_map': split_map,
+            })
 
-        amount_value = request.POST.get("amount")
+        try:
+            paid_by = User.objects.get(id=paid_by_id)
+        except (User.DoesNotExist, TypeError, ValueError):
+            messages.error(request, 'Invalid payer selected.')
+            return render(request, 'edit_expense.html', {
+                'expense': expense, 'splits': existing_splits, 'users': members, 'split_map': split_map,
+            })
 
-        if not amount_value:
-            return redirect(f"/expense/{expense.id}/")
-
-        amount = Decimal(amount_value)
-
-        description = request.POST.get("description")
-        paid_by_id = request.POST.get("paid_by")
-
-        paid_by = User.objects.get(id=paid_by_id)
-
-        expense.amount = amount
         expense.description = description
+        expense.amount = amount
         expense.paid_by = paid_by
         expense.save()
 
-        splits.delete()
+        participants = User.objects.filter(id__in=participant_ids)
+        _save_splits(expense, participants, split_type, request.POST)
 
-        participants = request.POST.getlist("participants")
-        users = User.objects.filter(id__in=participants)
+        messages.success(request, 'Expense updated.')
+        return redirect('expense_detail', expense_id=expense.id)
 
-        split_type = request.POST.get("split_type")
-
-        if split_type == "equal":
-
-            split_amount = amount / users.count()
-
-            for user in users:
-                ExpenseSplit.objects.create(
-                    expense=expense,
-                    user=user,
-                    amount_owed=split_amount
-                )
-
-        elif split_type == "custom":
-
-            for user in users:
-
-                share_value = request.POST.get(f"share_{user.id}", "0")
-
-                if share_value == "":
-                    share_value = "0"
-
-                share = Decimal(share_value)
-
-                ExpenseSplit.objects.create(
-                    expense=expense,
-                    user=user,
-                    amount_owed=share
-                )
-
-        return redirect(f"/expense/{expense.id}/")
-
-    return render(request, "edit_expense.html", {
-        "expense": expense,
-        "splits": splits,
-        "users": users
+    return render(request, 'edit_expense.html', {
+        'expense': expense,
+        'splits': existing_splits,
+        'users': members,
+        'split_map': split_map,
     })
 
 
-# ---------------- DELETE EXPENSE ----------------
+# ─── Delete Expense ──────────────────────────────────────────────────────────
 
 @login_required
 def delete_expense(request, expense_id):
+    expense = get_object_or_404(Expense, id=expense_id)
+    group = _get_group_for_member(expense.group.id, request.user)
+    if group is None:
+        messages.error(request, 'Access denied.')
+        return redirect('dashboard')
 
-    expense = Expense.objects.get(id=expense_id)
-    group_id = expense.group.id
+    if request.method == 'POST':
+        group_id = expense.group.id
+        expense.delete()
+        messages.success(request, 'Expense deleted.')
+        return redirect('group_detail', group_id=group_id)
 
-    expense.delete()
-
-    return redirect(f"/group/{group_id}/")
+    return render(request, 'confirm_delete.html', {'expense': expense})
 
 
-# ---------------- GROUP BALANCES ----------------
+# ─── Group Balances ──────────────────────────────────────────────────────────
 
 @login_required
 def group_balances(request, group_id):
+    group = _get_group_for_member(group_id, request.user)
+    if group is None:
+        messages.error(request, 'Access denied.')
+        return redirect('dashboard')
 
-    group = Group.objects.get(id=group_id)
-
-    members = group.members.all()
-
-    balances = []
-
-    for user in members:
-
-        total_paid = Expense.objects.filter(
-            group=group,
-            paid_by=user
-        ).aggregate(Sum("amount"))["amount__sum"] or 0
-
-        total_owes = ExpenseSplit.objects.filter(
-            expense__group=group,
-            user=user
-        ).aggregate(Sum("amount_owed"))["amount_owed__sum"] or 0
-
-        balance = total_paid - total_owes
-
-        balances.append({
-            "user": user,
-            "paid": total_paid,
-            "owes": total_owes,
-            "balance": balance
-        })
-
-    return render(request, "group_balances.html", {
-        "group": group,
-        "balances": balances
-    })
+    balances = _compute_balances(group)
+    return render(request, 'group_balances.html', {'group': group, 'balances': balances})
 
 
-# ---------------- SETTLEMENTS ----------------
+# ─── Settlements ─────────────────────────────────────────────────────────────
 
 @login_required
 def group_settlement(request, group_id):
+    group = _get_group_for_member(group_id, request.user)
+    if group is None:
+        messages.error(request, 'Access denied.')
+        return redirect('dashboard')
 
-    group = Group.objects.get(id=group_id)
+    raw_balances = _compute_balances(group)
 
-    members = group.members.all()
-
-    balances = {}
-
-    for user in members:
-
-        total_paid = Expense.objects.filter(
-            group=group,
-            paid_by=user
-        ).aggregate(Sum("amount"))["amount__sum"] or 0
-
-        total_owes = ExpenseSplit.objects.filter(
-            expense__group=group,
-            user=user
-        ).aggregate(Sum("amount_owed"))["amount_owed__sum"] or 0
-
-        balances[user.username] = total_paid - total_owes
-
-    creditors = []
-    debtors = []
-
-    for user, balance in balances.items():
-
-        if balance > 0:
-            creditors.append([user, balance])
-
-        elif balance < 0:
-            debtors.append([user, -balance])
+    creditors = [[b['user'].username, b['balance']] for b in raw_balances if b['balance'] > 0]
+    debtors = [[b['user'].username, -b['balance']] for b in raw_balances if b['balance'] < 0]
 
     settlements = []
-
     i = j = 0
-
     while i < len(debtors) and j < len(creditors):
-
         debtor_name, debt_amount = debtors[i]
         creditor_name, credit_amount = creditors[j]
-
         amount = min(debt_amount, credit_amount)
-
-        settlements.append({
-            "from": debtor_name,
-            "to": creditor_name,
-            "amount": amount
-        })
-
+        settlements.append({'from': debtor_name, 'to': creditor_name, 'amount': round(amount, 2)})
         debtors[i][1] -= amount
         creditors[j][1] -= amount
-
-        if debtors[i][1] == 0:
+        if debtors[i][1] <= Decimal('0.01'):
             i += 1
-
-        if creditors[j][1] == 0:
+        if creditors[j][1] <= Decimal('0.01'):
             j += 1
 
-    return render(request, "settlements.html", {
-        "group": group,
-        "settlements": settlements
-    })
+    return render(request, 'settlements.html', {'group': group, 'settlements': settlements})

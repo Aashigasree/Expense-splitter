@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+{% block title %}{{ group.name }}{% endblock %}
+{% block content %}
+
+<!-- Header -->
+<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+  <div>
+    <nav aria-label="breadcrumb">
+      <ol class="breadcrumb mb-1">
+        <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Dashboard</a></li>
+        <li class="breadcrumb-item active">{{ group.name }}</li>
+      </ol>
+    </nav>
+    <h4 class="fw-bold mb-0"><i class="bi bi-people-fill text-primary me-2"></i>{{ group.name }}</h4>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'add_expense' group.id %}" class="btn btn-primary">
+      <i class="bi bi-plus-circle me-1"></i>Add Expense
+    </a>
+    <a href="{% url 'group_balances' group.id %}" class="btn btn-outline-success">
+      <i class="bi bi-bar-chart me-1"></i>Balances
+    </a>
+    <a href="{% url 'group_settlement' group.id %}" class="btn btn-outline-info">
+      <i class="bi bi-arrow-left-right me-1"></i>Settle
+    </a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <!-- Expenses -->
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header bg-light">
+        <i class="bi bi-receipt me-2"></i>Expenses
+        <span class="badge bg-secondary ms-1">{{ expenses|length }}</span>
+      </div>
+      {% if expenses %}
+        <ul class="list-group list-group-flush">
+          {% for expense in expenses %}
+          <li class="list-group-item px-4 py-3">
+            <div class="d-flex justify-content-between align-items-start">
+              <div>
+                <a href="{% url 'expense_detail' expense.id %}" class="fw-semibold text-decoration-none text-dark">
+                  {{ expense.description }}
+                </a>
+                <p class="text-muted small mb-0">
+                  <i class="bi bi-person me-1"></i>Paid by <strong>{{ expense.paid_by.username }}</strong>
+                  &nbsp;·&nbsp;<i class="bi bi-calendar3 me-1"></i>{{ expense.date|date:"M d, Y" }}
+                </p>
+              </div>
+              <span class="badge bg-primary fs-6 ms-3">₹{{ expense.amount }}</span>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="card-body text-center py-4 text-muted">
+          <i class="bi bi-inbox display-6"></i>
+          <p class="mt-2 mb-0">No expenses yet. Add the first one!</p>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Members -->
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header bg-light">
+        <i class="bi bi-people me-2"></i>Members
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for member in members %}
+        <li class="list-group-item px-4">
+          <i class="bi bi-person-circle text-secondary me-2"></i>{{ member.username }}
+          {% if member == group.created_by %}
+            <span class="badge bg-warning text-dark ms-1">Creator</span>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

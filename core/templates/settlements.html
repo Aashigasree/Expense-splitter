@@ -1,21 +1,48 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Settlement Summary</title>
-</head>
-<body>
-    <h2>Settlement for {{ group.name }}</h2>
+{% extends 'base.html' %}
+{% block title %}Settlements – {{ group.name }}{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'dashboard' %}">Dashboard</a></li>
+    <li class="breadcrumb-item"><a href="{% url 'group_detail' group.id %}">{{ group.name }}</a></li>
+    <li class="breadcrumb-item active">Settlements</li>
+  </ol>
+</nav>
 
+<h4 class="fw-bold mb-4"><i class="bi bi-arrow-left-right text-info me-2"></i>Settlements – {{ group.name }}</h4>
+
+<div class="card">
+  <div class="card-body">
     {% if settlements %}
-        <ul>
-        {% for s in settlements %}
-            <li>
-                {{ s.from }} → Pay {{ s.to }} ₹{{ s.amount }}
-            </li>
-        {% endfor %}
-        </ul>
+      <p class="text-muted mb-4">Minimum transactions needed to settle all debts:</p>
+      {% for s in settlements %}
+      <div class="d-flex align-items-center gap-3 mb-3 p-3 bg-light rounded">
+        <span class="fw-bold text-danger">
+          <i class="bi bi-person-circle me-1"></i>{{ s.from }}
+        </span>
+        <i class="bi bi-arrow-right text-muted fs-5"></i>
+        <span class="fw-bold text-success">
+          <i class="bi bi-person-circle me-1"></i>{{ s.to }}
+        </span>
+        <span class="badge bg-primary ms-auto fs-6">₹{{ s.amount }}</span>
+      </div>
+      {% endfor %}
     {% else %}
-        <p>All settled!</p>
+      <div class="text-center py-5">
+        <i class="bi bi-check-circle-fill display-4 text-success"></i>
+        <p class="mt-3 fs-5 fw-semibold">All settled up! 🎉</p>
+        <p class="text-muted">No outstanding balances in this group.</p>
+      </div>
     {% endif %}
-</body>
-</html>
+  </div>
+</div>
+
+<div class="mt-3 d-flex gap-2">
+  <a href="{% url 'group_balances' group.id %}" class="btn btn-outline-success">
+    <i class="bi bi-bar-chart me-1"></i>View Balances
+  </a>
+  <a href="{% url 'group_detail' group.id %}" class="btn btn-outline-secondary">
+    <i class="bi bi-arrow-left me-1"></i>Back to Group
+  </a>
+</div>
+{% endblock %}
